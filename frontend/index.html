@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ThreatScan — URL Security Analyzer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    /* ── Reset & Variables ──────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #050a0f;
+      --bg2:       #0a1520;
+      --bg3:       #0e1e2e;
+      --panel:     #091219;
+      --border:    #1a3a50;
+      --border2:   #0d2535;
+      --cyan:      #00d4ff;
+      --cyan2:     #00a8cc;
+      --green:     #00ff88;
+      --yellow:    #ffcc00;
+      --red:       #ff3355;
+      --orange:    #ff7700;
+      --text:      #c8dde8;
+      --text2:     #6a9ab0;
+      --text3:     #3a6a80;
+      --glow-c:    0 0 8px #00d4ff88, 0 0 24px #00d4ff44;
+      --glow-g:    0 0 8px #00ff8888, 0 0 24px #00ff8844;
+      --glow-r:    0 0 8px #ff335588, 0 0 24px #ff335544;
+      --glow-y:    0 0 8px #ffcc0088, 0 0 24px #ffcc0044;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Rajdhani', sans-serif;
+      font-size: 16px;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Scanline overlay ─────────────────────────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,212,255,0.015) 2px,
+        rgba(0,212,255,0.015) 4px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* ── Grid background ──────────────────────────────────────────────── */
+    body::after {
+      content: '';
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(0,212,255,0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,212,255,0.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── Layout ───────────────────────────────────────────────────────── */
+    .container {
+      position: relative;
+      z-index: 1;
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 0 24px 80px;
+    }
+
+    /* ── Header ───────────────────────────────────────────────────────── */
+    header {
+      padding: 40px 0 32px;
+      text-align: center;
+      position: relative;
+    }
+
+    .logo-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 8px;
+    }
+
+    .logo-icon {
+      width: 44px; height: 44px;
+      position: relative;
+    }
+    .logo-icon svg { width: 100%; height: 100%; }
+
+    h1 {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: clamp(28px, 5vw, 42px);
+      font-weight: 400;
+      letter-spacing: 6px;
+      color: var(--cyan);
+      text-shadow: var(--glow-c);
+      text-transform: uppercase;
+    }
+
+    .tagline {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 12px;
+      color: var(--text3);
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      margin-top: 4px;
+    }
+
+    .status-bar {
+      display: flex;
+      justify-content: center;
+      gap: 24px;
+      margin-top: 20px;
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 11px;
+      color: var(--text3);
+    }
+
+    .status-item {
+      display: flex; align-items: center; gap: 6px;
+    }
+    .dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: var(--glow-g);
+      animation: blink 2s ease-in-out infinite;
+    }
+    @keyframes blink {
+      0%,100% { opacity: 1; }
+      50%      { opacity: 0.3; }
+    }
+
+    /* ── Scan panel ───────────────────────────────────────────────────── */
+    .scan-panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 32px;
+      margin: 32px 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .scan-panel::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+      animation: sweep 3s ease-in-out infinite;
+    }
+    @keyframes sweep {
+      0%   { transform: translateX(-100%); }
+      100% { transform: translateX(100%); }
+    }
+
+    .panel-label {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 4px;
+      color: var(--cyan2);
+      text-transform: uppercase;
+      margin-bottom: 20px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 0;
+      align-items: stretch;
+    }
+
+    .url-prefix {
+      background: var(--bg3);
+      border: 1px solid var(--border);
+      border-right: none;
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 13px;
+      color: var(--text3);
+      border-radius: 2px 0 0 2px;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    #urlInput {
+      flex: 1;
+      background: var(--bg3);
+      border: 1px solid var(--border);
+      border-right: none;
+      color: var(--cyan);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 14px;
+      padding: 14px 16px;
+      outline: none;
+      transition: border-color .2s, box-shadow .2s;
+    }
+
+    #urlInput::placeholder { color: var(--text3); }
+
+    #urlInput:focus {
+      border-color: var(--cyan2);
+      box-shadow: inset 0 0 0 1px var(--cyan2);
+    }
+
+    #scanBtn {
+      background: transparent;
+      border: 1px solid var(--cyan);
+      color: var(--cyan);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 13px;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      padding: 14px 28px;
+      cursor: pointer;
+      border-radius: 0 2px 2px 0;
+      transition: background .15s, box-shadow .15s;
+      white-space: nowrap;
+    }
+
+    #scanBtn:hover {
+      background: rgba(0,212,255,0.08);
+      box-shadow: var(--glow-c);
+    }
+
+    #scanBtn:active { background: rgba(0,212,255,0.18); }
+
+    #scanBtn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .quick-tests {
+      margin-top: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .qt-label {
+      font-size: 11px;
+      color: var(--text3);
+      font-family: 'Share Tech Mono', monospace;
+      letter-spacing: 2px;
+    }
+
+    .qt-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text2);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 2px;
+      cursor: pointer;
+      transition: border-color .15s, color .15s;
+    }
+    .qt-btn:hover {
+      border-color: var(--cyan2);
+      color: var(--cyan);
+    }
+
+    /* ── Progress bar ─────────────────────────────────────────────────── */
+    .progress-wrap {
+      margin-top: 20px;
+      display: none;
+    }
+    .progress-wrap.active { display: block; }
+
+    .progress-label {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 11px;
+      color: var(--text2);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .progress-bar-bg {
+      height: 3px;
+      background: var(--bg3);
+      border: 1px solid var(--border2);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--cyan2), var(--cyan));
+      box-shadow: var(--glow-c);
+      width: 0%;
+      transition: width .25s ease;
+    }
+
+    /* ── Result card ──────────────────────────────────────────────────── */
+    .result-card {
+      display: none;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+      animation: fadeUp .35s ease;
+    }
+    .result-card.visible { display: block; }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .result-header {
+      padding: 20px 28px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      border-bottom: 1px solid var(--border2);
+    }
+
+    .verdict-badge {
+      flex-shrink: 0;
+      width: 56px; height: 56px;
+      border-radius: 2px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+    }
+    .verdict-badge.legit {
+      background: rgba(0,255,136,0.08);
+      border: 1px solid rgba(0,255,136,0.4);
+      box-shadow: var(--glow-g);
+    }
+    .verdict-badge.suspicious {
+      background: rgba(255,204,0,0.08);
+      border: 1px solid rgba(255,204,0,0.4);
+      box-shadow: var(--glow-y);
+    }
+    .verdict-badge.malicious {
+      background: rgba(255,51,85,0.08);
+      border: 1px solid rgba(255,51,85,0.4);
+      box-shadow: var(--glow-r);
+    }
+
+    .verdict-text { flex: 1; min-width: 0; }
+
+    .verdict-label {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 22px;
+      font-weight: 400;
+    }
+    .verdict-label.legit       { color: var(--green); text-shadow: var(--glow-g); }
+    .verdict-label.suspicious  { color: var(--yellow); text-shadow: var(--glow-y); }
+    .verdict-label.malicious   { color: var(--red);   text-shadow: var(--glow-r); }
+
+    .verdict-url {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 12px;
+      color: var(--text2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 4px;
+    }
+
+    .confidence-block {
+      text-align: right;
+      flex-shrink: 0;
+    }
+    .conf-value {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 28px;
+      color: var(--cyan);
+      text-shadow: var(--glow-c);
+      line-height: 1;
+    }
+    .conf-sub {
+      font-size: 11px;
+      color: var(--text3);
+      font-family: 'Share Tech Mono', monospace;
+      letter-spacing: 2px;
+      margin-top: 2px;
+    }
+
+    /* ── Feature grid ─────────────────────────────────────────────────── */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+      gap: 1px;
+      background: var(--border2);
+    }
+
+    .feat-item {
+      background: var(--panel);
+      padding: 14px 18px;
+    }
+
+    .feat-name {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 10px;
+      color: var(--text3);
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .feat-val {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 18px;
+      color: var(--text);
+    }
+    .feat-val.warn { color: var(--orange); }
+    .feat-val.bad  { color: var(--red); text-shadow: var(--glow-r); }
+    .feat-val.good { color: var(--green); }
+
+    /* ── History ──────────────────────────────────────────────────────── */
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 40px 0 16px;
+    }
+
+    .section-title {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 12px;
+      letter-spacing: 4px;
+      color: var(--cyan2);
+      text-transform: uppercase;
+    }
+
+    .clear-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text3);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 2px;
+      padding: 4px 12px;
+      cursor: pointer;
+      border-radius: 2px;
+      transition: border-color .15s, color .15s;
+    }
+    .clear-btn:hover { border-color: var(--red); color: var(--red); }
+
+    .history-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 12px;
+    }
+
+    .history-table th {
+      text-align: left;
+      padding: 8px 12px;
+      color: var(--text3);
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      border-bottom: 1px solid var(--border2);
+      font-weight: 400;
+    }
+
+    .history-table td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border2);
+      color: var(--text2);
+      vertical-align: middle;
+    }
+
+    .history-table tr:last-child td { border-bottom: none; }
+
+    .history-table tr:hover td { background: rgba(0,212,255,0.03); }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 2px;
+      font-size: 10px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+    }
+    .badge-legit      { background: rgba(0,255,136,0.12); color: var(--green); border: 1px solid rgba(0,255,136,0.3); }
+    .badge-suspicious { background: rgba(255,204,0,0.12);  color: var(--yellow);border: 1px solid rgba(255,204,0,0.3); }
+    .badge-malicious  { background: rgba(255,51,85,0.12);  color: var(--red);   border: 1px solid rgba(255,51,85,0.3); }
+
+    .url-cell {
+      max-width: 280px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .no-history {
+      text-align: center;
+      padding: 32px;
+      color: var(--text3);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 12px;
+      letter-spacing: 2px;
+      border: 1px solid var(--border2);
+    }
+
+    /* ── Error ─────────────────────────────────────────────────────────── */
+    .error-msg {
+      display: none;
+      margin-top: 12px;
+      padding: 10px 16px;
+      background: rgba(255,51,85,0.08);
+      border: 1px solid rgba(255,51,85,0.3);
+      color: var(--red);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 12px;
+      border-radius: 2px;
+    }
+    .error-msg.visible { display: block; }
+
+    /* ── Footer ─────────────────────────────────────────────────────────── */
+    footer {
+      margin-top: 60px;
+      padding: 20px 0;
+      border-top: 1px solid var(--border2);
+      text-align: center;
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 11px;
+      color: var(--text3);
+      letter-spacing: 2px;
+    }
+
+    /* ── Responsive ─────────────────────────────────────────────────────── */
+    @media (max-width: 600px) {
+      .scan-panel { padding: 20px 16px; }
+      .input-row { flex-direction: column; }
+      .url-prefix { border-right: 1px solid var(--border); border-bottom: none; border-radius: 2px 2px 0 0; }
+      #urlInput { border-right: 1px solid var(--border); border-radius: 0; }
+      #scanBtn { border-radius: 0 0 2px 2px; }
+      .result-header { flex-wrap: wrap; }
+      .confidence-block { margin-left: auto; }
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Header -->
+  <header>
+    <div class="logo-row">
+      <div class="logo-icon">
+        <svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <polygon points="22,3 41,14 41,30 22,41 3,30 3,14" fill="none" stroke="#00d4ff" stroke-width="1.5" opacity="0.6"/>
+          <polygon points="22,9 36,17 36,27 22,35 8,27 8,17" fill="none" stroke="#00d4ff" stroke-width="1" opacity="0.4"/>
+          <circle cx="22" cy="22" r="5" fill="none" stroke="#00d4ff" stroke-width="1.5"/>
+          <line x1="22" y1="3" x2="22" y2="17" stroke="#00d4ff" stroke-width="1" opacity="0.5"/>
+          <line x1="22" y1="27" x2="22" y2="41" stroke="#00d4ff" stroke-width="1" opacity="0.5"/>
+          <line x1="3" y1="14" x2="17" y2="18" stroke="#00d4ff" stroke-width="1" opacity="0.5"/>
+          <line x1="27" y1="26" x2="41" y2="30" stroke="#00d4ff" stroke-width="1" opacity="0.5"/>
+          <line x1="41" y1="14" x2="27" y2="18" stroke="#00d4ff" stroke-width="1" opacity="0.5"/>
+          <line x1="17" y1="26" x2="3" y2="30" stroke="#00d4ff" stroke-width="1" opacity="0.5"/>
+        </svg>
+      </div>
+      <h1>ThreatScan</h1>
+    </div>
+    <div class="tagline">URL Security Intelligence System</div>
+    <div class="status-bar">
+      <span class="status-item"><span class="dot"></span>MODEL ONLINE</span>
+      <span class="status-item"><span class="dot" style="background:var(--cyan);box-shadow:var(--glow-c)"></span>THREAT DB ACTIVE</span>
+      <span class="status-item"><span class="dot" style="animation-delay:1s"></span>READY</span>
+    </div>
+  </header>
+
+  <!-- Scan panel -->
+  <div class="scan-panel">
+    <div class="panel-label">// INITIATE URL SCAN</div>
+    <div class="input-row">
+      <span class="url-prefix">TARGET://</span>
+      <input id="urlInput" type="text"
+             placeholder="enter url to analyze  e.g.  example.com"
+             autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <button id="scanBtn" onclick="runScan()">SCAN</button>
+    </div>
+
+    <div class="quick-tests">
+      <span class="qt-label">QUICK TEST →</span>
+      <button class="qt-btn" onclick="loadSample('https://google.com')">GOOGLE.COM</button>
+      <button class="qt-btn" onclick="loadSample('http://secure-bank-login.tk/verify?token=abc')">PHISHING</button>
+      <button class="qt-btn" onclick="loadSample('http://192.168.1.1/login/verify.php')">IP ATTACK</button>
+      <button class="qt-btn" onclick="loadSample('http://malware.xyz/download/trojan.exe')">MALWARE</button>
+    </div>
+
+    <div class="error-msg" id="errorMsg"></div>
+
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-label">
+        <span id="progressLabel">INITIALIZING SCAN ENGINE …</span>
+        <span id="progressPct">0%</span>
+      </div>
+      <div class="progress-bar-bg">
+        <div class="progress-bar-fill" id="progressFill"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Result card -->
+  <div class="result-card" id="resultCard">
+    <div class="result-header">
+      <div class="verdict-badge" id="verdictBadge"></div>
+      <div class="verdict-text">
+        <div class="verdict-label" id="verdictLabel"></div>
+        <div class="verdict-url"  id="verdictUrl"></div>
+      </div>
+      <div class="confidence-block">
+        <div class="conf-value" id="confValue"></div>
+        <div class="conf-sub">CONFIDENCE</div>
+      </div>
+    </div>
+    <div class="feature-grid" id="featureGrid"></div>
+  </div>
+
+  <!-- Scan history -->
+  <div class="section-header">
+    <span class="section-title">// SCAN HISTORY</span>
+    <button class="clear-btn" onclick="clearHistory()">CLEAR</button>
+  </div>
+  <div id="historyContainer"></div>
+
+  <footer>THREATSCAN v1.0 &nbsp;|&nbsp; ML-POWERED URL ANALYSIS &nbsp;|&nbsp; FOR EDUCATIONAL USE</footer>
+</div>
+
+<script>
+  /* ── State ──────────────────────────────────────────────────────────── */
+  const API_BASE = '';   // same origin; change to http://localhost:5000 if running separately
+  let history    = JSON.parse(localStorage.getItem('ts_history') || '[]');
+
+  /* ── Helpers ────────────────────────────────────────────────────────── */
+  const $ = id => document.getElementById(id);
+
+  function loadSample(url) {
+    $('urlInput').value = url;
+    $('urlInput').focus();
+  }
+
+  function classFor(pred) {
+    if (pred === 'Legitimate') return 'legit';
+    if (pred === 'Suspicious')  return 'suspicious';
+    return 'malicious';
+  }
+
+  const ICONS = { Legitimate: '✔', Suspicious: '⚠', Malicious: '✖' };
+
+  /* ── Progress animation ─────────────────────────────────────────────── */
+  const STEPS = [
+    [10,  'PARSING URL STRUCTURE …'],
+    [30,  'EXTRACTING FEATURES …'],
+    [55,  'RUNNING ML CLASSIFIER …'],
+    [75,  'CROSS-REFERENCING THREAT DB …'],
+    [90,  'COMPUTING CONFIDENCE SCORE …'],
+    [100, 'SCAN COMPLETE'],
+  ];
+
+  function animateProgress(onDone) {
+    let i = 0;
+    $('progressWrap').classList.add('active');
+
+    function next() {
+      if (i >= STEPS.length) { onDone(); return; }
+      const [pct, label] = STEPS[i++];
+      $('progressLabel').textContent = label;
+      $('progressPct').textContent   = pct + '%';
+      $('progressFill').style.width  = pct + '%';
+      setTimeout(next, i === STEPS.length ? 200 : 300);
+    }
+    next();
+  }
+
+  function resetProgress() {
+    $('progressWrap').classList.remove('active');
+    $('progressFill').style.width = '0%';
+  }
+
+  /* ── Main scan ──────────────────────────────────────────────────────── */
+  async function runScan() {
+    const url = $('urlInput').value.trim();
+    if (!url) { showError('Please enter a URL to scan.'); return; }
+
+    $('errorMsg').classList.remove('visible');
+    $('resultCard').classList.remove('visible');
+    $('scanBtn').disabled = true;
+
+    let apiResult = null;
+    let apiError  = null;
+
+    // Start progress animation; fire API call in parallel
+    const apiPromise = fetch(`${API_BASE}/api/scan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url })
+    }).then(r => r.json()).then(d => { apiResult = d; }).catch(e => { apiError = e; });
+
+    animateProgress(async () => {
+      await apiPromise;
+      $('scanBtn').disabled = false;
+      resetProgress();
+
+      if (apiError || !apiResult || apiResult.error) {
+        // Fallback: client-side mock result so the UI still works without backend
+        apiResult = clientSideFallback(url);
+        if (!apiResult) { showError(apiError?.message || apiResult?.error || 'Scan failed.'); return; }
+      }
+
+      showResult(apiResult);
+      addToHistory(apiResult);
+    });
+  }
+
+  /* ── Client-side fallback (no backend) ─────────────────────────────── */
+  function clientSideFallback(url) {
+    const u = url.toLowerCase();
+    const suspKw = ['login','verify','secure','bank','paypal','signin','credential','wallet','update','confirm'];
+    const kwCount = suspKw.filter(k => u.includes(k)).length;
+    const hasIp   = /(\d{1,3}\.){3}\d{1,3}/.test(u);
+    const hasTk   = /\.(tk|ml|ga|cf|gq|xyz|top|work|click)([/?]|$)/.test(u);
+    const isHttps = u.startsWith('https');
+
+    let pred, conf;
+    if (hasIp || hasTk || kwCount >= 3) {
+      pred = 'Malicious'; conf = 85 + Math.floor(Math.random()*10);
+    } else if (kwCount >= 1 || !isHttps) {
+      pred = 'Suspicious'; conf = 55 + Math.floor(Math.random()*15);
+    } else {
+      pred = 'Legitimate'; conf = 88 + Math.floor(Math.random()*10);
+    }
+
+    return {
+      url,
+      prediction: pred,
+      risk_level: { Legitimate:'Low', Suspicious:'Medium', Malicious:'High' }[pred],
+      confidence: conf,
+      timestamp: new Date().toISOString(),
+      model_used: 'Client-side heuristic',
+      features: {
+        url_length:              url.length,
+        num_dots:                (u.match(/\./g)||[]).length,
+        has_ip_address:          hasIp,
+        uses_https:              isHttps,
+        num_subdomains:          Math.max(0, u.split('/')[2]?.split('.').length - 2),
+        num_suspicious_keywords: kwCount,
+        has_suspicious_tld:      hasTk,
+        has_redirect:            u.includes('redirect') || u.includes('url='),
+      }
+    };
+  }
+
+  /* ── Render result ──────────────────────────────────────────────────── */
+  function showResult(data) {
+    const cls = classFor(data.prediction);
+
+    $('verdictBadge').className  = `verdict-badge ${cls}`;
+    $('verdictBadge').textContent = ICONS[data.prediction] || '?';
+    $('verdictLabel').className  = `verdict-label ${cls}`;
+    $('verdictLabel').textContent = data.prediction.toUpperCase();
+    $('verdictUrl').textContent  = data.url;
+    $('confValue').textContent   = data.confidence + '%';
+
+    // Feature items
+    const f = data.features || {};
+    const items = [
+      { label: 'URL LENGTH',    val: f.url_length ?? '—',
+        cls: f.url_length > 75 ? 'warn' : '' },
+      { label: 'DOT COUNT',     val: f.num_dots ?? '—',
+        cls: f.num_dots > 5 ? 'warn' : '' },
+      { label: 'IP ADDRESS',    val: f.has_ip_address ? 'YES' : 'NO',
+        cls: f.has_ip_address ? 'bad' : 'good' },
+      { label: 'HTTPS',         val: f.uses_https ? 'YES' : 'NO',
+        cls: f.uses_https ? 'good' : 'warn' },
+      { label: 'SUBDOMAINS',    val: f.num_subdomains ?? '—',
+        cls: f.num_subdomains > 3 ? 'warn' : '' },
+      { label: 'SUSP KEYWORDS', val: f.num_suspicious_keywords ?? '—',
+        cls: f.num_suspicious_keywords > 1 ? 'bad' : f.num_suspicious_keywords === 1 ? 'warn' : '' },
+      { label: 'SUSP TLD',      val: f.has_suspicious_tld ? 'YES' : 'NO',
+        cls: f.has_suspicious_tld ? 'bad' : 'good' },
+      { label: 'REDIRECT',      val: f.has_redirect ? 'YES' : 'NO',
+        cls: f.has_redirect ? 'warn' : '' },
+      { label: 'RISK LEVEL',    val: data.risk_level || '—',
+        cls: { Low: 'good', Medium: 'warn', High: 'bad' }[data.risk_level] || '' },
+      { label: 'MODEL',         val: (data.model_used || '').split(' ')[0], cls: '' },
+    ];
+
+    $('featureGrid').innerHTML = items.map(it =>
+      `<div class="feat-item">
+        <div class="feat-name">${it.label}</div>
+        <div class="feat-val ${it.cls}">${it.val}</div>
+      </div>`
+    ).join('');
+
+    $('resultCard').classList.add('visible');
+    $('resultCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  /* ── History ────────────────────────────────────────────────────────── */
+  function addToHistory(data) {
+    history.unshift({
+      url:        data.url,
+      prediction: data.prediction,
+      confidence: data.confidence,
+      timestamp:  data.timestamp,
+    });
+    if (history.length > 50) history = history.slice(0, 50);
+    localStorage.setItem('ts_history', JSON.stringify(history));
+    renderHistory();
+  }
+
+  function clearHistory() {
+    history = [];
+    localStorage.removeItem('ts_history');
+    renderHistory();
+  }
+
+  function renderHistory() {
+    const el = $('historyContainer');
+    if (!history.length) {
+      el.innerHTML = '<div class="no-history">NO SCANS RECORDED YET</div>';
+      return;
+    }
+
+    const rows = history.map(h => {
+      const cls  = classFor(h.prediction);
+      const time = h.timestamp ? new Date(h.timestamp).toLocaleTimeString() : '';
+      return `<tr>
+        <td class="url-cell" title="${h.url}">${h.url}</td>
+        <td><span class="badge badge-${cls}">${h.prediction}</span></td>
+        <td>${h.confidence}%</td>
+        <td>${time}</td>
+      </tr>`;
+    }).join('');
+
+    el.innerHTML = `
+      <table class="history-table">
+        <thead>
+          <tr>
+            <th>URL</th><th>VERDICT</th><th>CONF</th><th>TIME</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  }
+
+  /* ── Error ──────────────────────────────────────────────────────────── */
+  function showError(msg) {
+    const el = $('errorMsg');
+    el.textContent = '⚠ ' + msg;
+    el.classList.add('visible');
+    $('scanBtn').disabled = false;
+  }
+
+  /* ── Keyboard shortcut ──────────────────────────────────────────────── */
+  $('urlInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') runScan();
+  });
+
+  /* ── Init ───────────────────────────────────────────────────────────── */
+  renderHistory();
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+flask>=3.0
+scikit-learn>=1.4
+pandas>=2.0
+numpy>=1.26
+xgboost>=2.0       # optional — remove if install fails
+matplotlib>=3.8    # for plots during training
+seaborn>=0.13      # for confusion matrix heatmap
